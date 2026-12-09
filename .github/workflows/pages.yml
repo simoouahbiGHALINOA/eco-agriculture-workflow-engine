@@ -1,0 +1,16 @@
+name: Pages documentation
+on:
+  push:
+    branches: [main]
+    paths: ["docs/**", ".github/workflows/pages.yml"]
+  pull_request:
+    paths: ["docs/**", ".github/workflows/pages.yml"]
+permissions:
+  contents: read
+jobs:
+  validate-pages:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify the project guide is present and non-empty
+        run: test -s docs/index.html && test -s docs/architecture.md
