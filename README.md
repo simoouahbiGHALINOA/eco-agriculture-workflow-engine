@@ -1,48 +1,67 @@
-# eco-agriculture-workflow-engine
+# ECO Agriculture Workflow Engine
 
-A state-machine workflow engine with explicit transitions and immutable execution records.
+A dependency- and rules-aware engine for coordinating agricultural operations. It validates operation graphs, computes readiness from completed prerequisites and field conditions, and records versioned completions.
 
-## Domain
+## Run locally
 
-This repository implements a concrete agricultural operations design around fields and observation records.
+Requires Node.js 20 or newer. No third-party runtime dependencies are required.
 
-## Architecture
-
-- Domain-specific entity validation
-- Atomic JSON persistence with startup recovery
-- Immutable audit history
-- REST-style HTTP endpoints
-- Dependency-free runtime
-- Focused unit/integration tests
-- GitHub Actions CI
-
-## API
-
-Start with:
-
-```powershell
+```sh
 npm ci
+npm run lint
+npm test
+npm run build
 npm start
 ```
 
-- `GET /health`
-- `GET /fields`
-- `POST /fields`
+The HTTP service listens on `http://127.0.0.1:4173`. Set `PORT` to change the port and `ECO_DATA_DIR` to change the JSON data directory (default: `.data/`).
 
-Example:
+## Define a field workflow
 
-```powershell
-curl.exe -H "Content-Type: application/json" -d "{\"id\":\"demo-1\",\"status\":\"active\"}" http://127.0.0.1:4173/fields
+Create a directed acyclic graph of operations. `dependsOn` lists prerequisites; optional rules use measured soil moisture and weather:
+
+```json
+{
+  "id": "spring-planting",
+  "name": "Spring planting plan",
+  "operations": [
+    { "id": "prepare", "title": "Prepare beds" },
+    {
+      "id": "plant",
+      "title": "Plant seed",
+      "dependsOn": ["prepare"],
+      "rules": {
+        "minSoilMoisturePct": 30,
+        "maxSoilMoisturePct": 60,
+        "allowedWeather": ["clear", "cloudy"]
+      }
+    },
+    { "id": "irrigate", "title": "Inspect irrigation", "dependsOn": ["plant"] }
+  ]
+}
 ```
 
-## Tests
+Definitions must contain 1–250 uniquely identified operations, valid references, and no dependency cycles. Unknown rule or condition fields are rejected. Operations with unmet prerequisites or rules are `blocked`; eligible operations are `ready`; completed operations remain complete.
 
-```powershell
-npm ci
-npm test
-npm run check
+## HTTP API
+
+- `GET /health` — service health
+- `GET /workflows` — list persisted plans
+- `POST /workflows` — validate and create a dependency graph
+- `GET /workflows/:id` — retrieve the graph, readiness, version, and completion history
+- `POST /workflows/:id/evaluate` — recompute readiness from `soilMoisturePct` (0–100) and `weather` (`clear`, `cloudy`, `rain`, or `wind`)
+- `POST /workflows/:id/operations/:operationId/complete` — complete one ready operation
+
+```sh
+curl -X POST http://127.0.0.1:4173/workflows/spring-planting/operations/prepare/complete \
+  -H "content-type: application/json" \
+  -d '{"expectedVersion":0,"at":"2026-03-01T08:00:00Z"}'
 ```
 
-## Scope
+Completion accepts optional `expectedVersion`, `conditions`, and ISO-8601 `at`. Stale versions and blocked operations return `409`; malformed graph/rule input is rejected.
 
-This is a complete standalone starter with real validation and persistence. It is not a hosted SaaS deployment, and external identity, scaling, and operator integrations are intentionally not included.
+## Design and scope
+
+The graph, readiness rules, and completion operation live in a pure domain module. A small HTTP adapter persists the workflow collection as JSON using serialized, atomic file replacement. See [the architecture notes](docs/architecture.md) and [the interactive project guide](https://simoouahbighalinoa.github.io/eco-agriculture-workflow-engine/).
+
+The service is a local workflow engine, not a crop prescription or automated farm controller. Users supply the field conditions that govern each evaluation.
